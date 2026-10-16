@@ -57,7 +57,7 @@ four are partial in depth, none blocked.
 | Localization | 55% | 80–140 | [localization-parity](docs/localization-parity.md) |
 | Performance | 25% (3/25 budgets met, measured) | 200–350 | [scorecard](docs/scorecard.md#performance) |
 | Stability | 45% | 150–250 | [gaps](docs/gaps.md#g3-user-reported-bug-backlog) |
-| Platforms | 80% | 30–60 | [scorecard](docs/scorecard.md#distribution) |
+| Platforms | 82% | 30–60 | [scorecard](docs/scorecard.md#distribution); Android tablet app with system file pickers (2026-11-27) |
 | Ecosystem / plug-ins / scripting | 15% | 250–450 | [gaps](docs/gaps.md#g16-plug-in-compatibility) |
 | AI features | 10% | 300–600 | [gaps](docs/gaps.md#g15-ai-and-generative-features) |
 

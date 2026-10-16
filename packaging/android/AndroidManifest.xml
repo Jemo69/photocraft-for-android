@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PhotoCraft for Android tablets.
+
+  A NativeActivity from the Rust library named by android.app.lib_name
+  (apps/photocraft-android → libphotocraft_android.so). The Activity class is the small Java
+  subclass that receives the Storage Access Framework picker's result (Android forwards no
+  activity result to native code); the app itself is Rust. The activity keeps the sensor
+  orientation and the resizeable-modes of a modern tablet app, and winit's Android glue receives
+  the lifecycle (pause/resume/destroy) and input events.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="ai.storyteller.photocraft">
+
+    <!-- No storage permission: the Storage Access Framework picker grants access to exactly the
+         documents the user chooses, and the app's own Documents folder needs none. -->
+
+    <application
+        android:label="PhotoCraft"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:hardwareAccelerated="true"
+        android:allowBackup="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+
+        <activity
+            android:name="ai.storyteller.photocraft.PhotoCraftActivity"
+            android:label="PhotoCraft"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection|smallestScreenSize"
+            android:resizeableActivity="true"
+            android:screenOrientation="fullUser">
+
+            <!-- The Rust entry: NativeActivity loads this library and calls android_main. -->
+            <meta-data android:name="android.app.lib_name" android:value="photocraft_android" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,49 @@
+[package]
+name = "photocraft-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PhotoCraft for Android tablets: the NativeActivity shell, Android services and Storage Access Framework file handling"
+publish = false
+
+# Same exception pattern as photocraft-tablet: the workspace forbids `unsafe`, but android-activity
+# requires one exported, unmangled `android_main` entry, and the SAF result callback is a JNI export
+# the Java activity calls. Deny everywhere, allow on those functions with a SAFETY note.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[lib]
+# NativeActivity loads `libphotocraft_android.so` (manifest: android.app.lib_name).
+crate-type = ["cdylib"]
+
+[dependencies]
+photocraft-doc = { workspace = true }
+photocraft-engine = { workspace = true }
+photocraft-codecs = { workspace = true }
+photocraft-io = { workspace = true }
+photocraft-format = { workspace = true }
+photocraft-ui-egui = { workspace = true }
+# `craft::host::Files` (the shell's file service), `craft::settings` (preferences) and
+# `craft::window::policy` (the frame decision).
+craft = { workspace = true, features = ["settings", "window"] }
+# android-native-activity (not game-activity): the activity is our small Java subclass of
+# NativeActivity. accesskit/clipboard are off on Android (see crates/ui-egui/Cargo.toml). The
+# feature only resolves on Android — winit's android glue is target-gated — so a desktop host
+# compiles this crate (and runs its tests) without an NDK, which is what CI needs.
+eframe = { workspace = true, features = ["wgpu", "persistence", "android-native-activity"] }
+egui = { workspace = true }
+log = { workspace = true }
+# Restoring `ui.ron` before the first frame (see `ui_state.rs`); eframe's own persistence dep.
+ron = "0.12"
+
+# The Activity glue (`AndroidApp`, data paths, lifecycle), the SAF picker and content I/O (JNI).
+# Only here on Android: they cannot compile for a desktop host.
+[target.'cfg(target_os = "android")'.dependencies]
+# Already in Cargo.lock through winit; `native-activity` matches eframe's feature above.
+android-activity = { version = "0.6", features = ["native-activity"] }
+# The same jni android-activity uses (Activity intents and ContentResolver).
+jni = "0.22"

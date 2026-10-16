@@ -189,6 +189,9 @@ pub use input::spring_tools;
 pub use input::stylus;
 use input::tool_shortcuts;
 pub use input::touch_twins;
+/// Touch-screen gestures (long-press context menus, palm rejection, finger-sized targets); every
+/// shell that may see a touchscreen calls [`touch::process`] from its raw-input hook.
+pub mod touch;
 pub use input::window_keys;
 pub use menus::enable_rules;
 pub use menus::native_menu;

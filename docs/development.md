@@ -644,6 +644,65 @@ release build of the benches alone takes longer than PR CI should. To give the n
 its own baseline, run the workflow by hand with `update_baseline` and commit the `perf-baseline`
 artifact as `perf/baseline.json`.
 
+## Android build
+
+`apps/photocraft-android` runs the same `PhotocraftApp` on an Android tablet: a NativeActivity
+whose `android_main` starts eframe with `android-native-activity`, on the same craft UI framework
+as the desktop. The APK is assembled with cargo plus the SDK's `aapt2`/`apksigner` and `d8` — no
+Gradle, no Android Studio:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+packaging/android/build-apk.sh                  # arm64 release APK → dist/android/
+packaging/android/build-apk.sh --abi universal # one APK with lib/arm64-v8a + lib/x86_64
+packaging/android/build-apk.sh --debug --abi=x86_64   # emulator build (x86_64)
+adb install -r dist/android/*.apk
+```
+
+Each run writes `dist/android/photocraft-<version>-android-<abi>.apk` (`arm64-v8a`, `x86_64` or
+`universal`), signed with the debug keystore unless `ANDROID_KEYSTORE` (+ `_ALIAS`, `_PASSWORD`)
+is set. `.github/workflows/android.yml` compiles the debug emulator APK on relevant changes
+(`.github/workflows/android.yml`), and `release.yml`'s `android` job makes all three release
+APKs and attaches them to the draft GitHub Release (see `docs/releasing.md` › Android).
+
+The script needs `ANDROID_HOME` (or `~/android-sdk`) with an NDK and Java 17+; it points cargo at
+the NDK clang through the linker and `CC`/`AR` variables (ring compiles C). `CARGO_TARGET_DIR` is
+honoured, so an agent can build an APK without sharing the default target directory.
+
+Backend: wgpu runs **Vulkan** on Android by default (verified with the emulator's SwiftShader
+Vulkan). `config/gpu-backend` (`gl`/`vulkan`) or `PHOTOCRAFT_GPU` switches backends for a device
+where Vulkan misbehaves; the GL path is known broken (the compositor's shaders don't translate).
+wgpu's shader debug metadata is compiled out on Android: the emulator's SwiftShader SPIR-V reader
+chokes on it and segfaults the host.
+
+How the Android shell differs from the desktop:
+
+- **Files: Storage Access Framework.** `Services::files` is `saf::AndroidFiles`, a
+  `craft::host::Files` implementation that starts Android's system document picker
+  (`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) and treats the returned `content://` URI as
+  the file's path: `Files::read` and `Files::write` go through `ContentResolver`. Open, Save As,
+  Export As, Save a Copy and Open Recent therefore reach Downloads, Photos, Drive, an SD card or
+  another app's folder, and `takePersistableUriPermission` keeps access across restarts. No
+  runtime storage permission is needed (the manifest declares none). The small Java activity
+  (`packaging/android/java/.../PhotoCraftActivity.java`, compiled by `d8` in the APK script) only
+  receives `onActivityResult` (Android forwards it to no native callback) and does the
+  `ContentResolver` stream/Cursor work; all PhotoCraft behaviour is Rust. The activity calls
+  `System.loadLibrary("photocraft_android")` in its static initializer: `NativeActivity` loads the
+  library for `android_main`, but the JVM's native-method lookup needs it on the class's loader
+  too, and without it the picker answer throws `UnsatisfiedLinkError`.
+- **Storage:** app-private `config/` (preferences, presets, crash recovery) under the internal
+  files dir, and `Documents/` under the app-scoped external files dir as the friendly default
+  folder. Both need no permission.
+- **No native dialogs:** `rfd`/arboard and the craft native file-panel feature are compiled out
+  on Android (`crates/ui-egui/Cargo.toml` target gates); the SAF service answers every pick.
+  Screen readers (accesskit) are off: eframe forbids them with `android-native-activity`.
+- **Touch:** the craft runtime handles pinch/multi-touch; `crates/ui-egui/src/touch.rs` adds the
+  long-press → right-click, palm rejection and finger-sized targets that a tablet needs.
+- **Clipboard:** Android exposes no OS clipboard through winit; images copy/paste in-process.
+- CI needs no NDK for the host checks: every dependency of the Android crate outside
+  `android-activity`/`jni` compiles for a desktop host, so `cargo clippy/test --workspace`
+  exercises the file queue and services helpers.
+
 ## Web build
 
 `apps/photocraft-web` runs the same `PhotocraftApp` in the browser through eframe's web runner. The renderer is wgpu: WebGPU where the browser has it, WebGL2 otherwise. It is Rust only. The only JavaScript is the glue that wasm-bindgen generates.

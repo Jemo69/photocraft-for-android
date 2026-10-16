@@ -41,6 +41,12 @@ status = "partial"
 note = "release.yml:242-283 (freebsd job) + packaging/freebsd/package.sh; layout checked with --dry-run, not yet produced by a release run"
 
 [[item]]
+id = "DIST-7"
+target = "Android tablet APK (arm64-v8a, NativeActivity with a small Java SAF result activity)"
+status = "partial"
+note = "packaging/android/build-apk.sh (cargo + aapt2 + apksigner, no Gradle): signed APK boots on the Android 14 emulator with the full UI and touch gestures; Open/Save As/Export As use Android's Storage Access Framework (system picker, content:// reads and writes) via craft::host::Files; the app requests no storage permission; x86_64 emulator build too. Wired into release.yml 2026-10-24: the android job builds arm64-v8a, x86_64 and universal APKs with craft-fonts and appends them (plus their SHA256SUMS.txt lines) to the draft release; android.yml compiles the debug emulator APK on relevant changes. Debug-keystore signed unless the ANDROID_KEYSTORE_* secrets exist; no Play Store signing or bundle yet"
+
+[[item]]
 id = "DIST-220-1"
 target = "Help > Check for Updates plus an opt-out periodic release-feed check on all desktops"
 status = "partial"

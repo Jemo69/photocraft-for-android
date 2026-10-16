@@ -67,10 +67,27 @@ rotation; its eraser end comes from the pointer hooks (#2285).
 | 3D mouse, MIDI, Surface Dial | Surface Dial on Windows | no | missing (low value) |
 | Scanners (WIA / TWAIN) | WIA menu (Windows) | menu item live; no driver integration | partial |
 
+## Android tablets
+
+The same Rust app, no webview: `apps/photocraft-android` is a NativeActivity shell (the app is
+Rust; a tiny Java `NativeActivity` subclass only receives the Storage Access Framework picker's
+result), built by `packaging/android/build-apk.sh` (cargo + aapt2 + apksigner + d8, no Gradle).
+
+| Feature | Photoshop (iPad/Android) | PhotoCraft | Status |
+|---|---|---|---|
+| Open/save files | system document picker (SAF) | Android's own picker through `craft::host::Files`: Open, Save As, Export As and Save a Copy read/write `content://` documents (Downloads, Photos, Drive, SD card); persistable permissions keep Open Recent and Save working after a restart. No storage permission | done |
+| Project save | system picker | Save As via SAF; autosave/recovery stay in the app's private `Recovery/` folder | done |
+| Touch gestures | pinch, two-finger pan, long-press menus | pinch/multi-touch in the craft runtime; `touch.rs` adds long-press → right-click, palm rejection and finger-sized targets | done (palm rejection for pens partial) |
+| Soft keyboard | yes | the Android IME opens for a focused text field | partial |
+| GPU canvas | Metal, DirectX/OpenCL | wgpu Vulkan by default; the full GPU compositor verified on the emulator's SwiftShader Vulkan. The GL backend is broken | done (Vulkan); GL open |
+| Menu bar | reworked | the in-window menus, finger-sized | done |
+| Pen | Apple Pencil, S Pen | the same pen input path as the desktop; pressure/tilt via winit, Android stylus specifics missing | partial |
+
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-27 | major | Android on upstream main's craft UI framework; files use Android's Storage Access Framework (system picker, `content://` reads/writes, persistable permissions, no storage permission) |
 | 2026-11-12 | minor | GPU filters: RAW Develop's preview, Detail (#6916 step 4) |
 | 2026-11-06 | minor | Windows eraser end: the pointer hooks read `PEN_FLAG_INVERTED` and the Eraser switch follows it (Windows Ink on; #2285) |
 | 2026-11-05 | minor | Optional WinTab driver mode on Windows: pressure and eraser; tilt with orientation axes; rotation with a twist-reporting pen, with Windows Ink off |

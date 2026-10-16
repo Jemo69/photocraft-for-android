@@ -1,9 +1,9 @@
 # Releasing PhotoCraft
 
 Every push to the `release` branch runs `.github/workflows/release.yml`. The workflow builds
-signed installers for macOS, Windows, Linux and the web, plus a FreeBSD tarball, then creates
-or updates a **draft** GitHub Release named `PhotoCraft v<version>`. Nobody sees a draft until a
-maintainer publishes it.
+signed installers for macOS, Windows, Linux and the web, plus a FreeBSD tarball and the Android
+tablet APKs, then creates or updates a **draft** GitHub Release named `PhotoCraft v<version>`.
+Nobody sees a draft until a maintainer publishes it.
 
 User-facing names say **PhotoCraft**. Files, binaries and ids stay lowercase (`photocraft-<version>-<platform>-<arch>.<ext>`, `ai.storyteller.photocraft`).
 
@@ -123,7 +123,9 @@ are recorded in this procedure.
 | Linux aarch64 | `photocraft-<v>-linux-aarch64.{AppImage,AppImage.zsync,deb,rpm,tar.gz,flatpak}` | `ubuntu-22.04-arm` (Flatpak: `ubuntu-24.04-arm`) |
 | Linux riscv64 (glibc 2.39+) | `photocraft-<v>-linux-riscv64.tar.gz` | cross-compiled on `ubuntu-24.04` (ports.ubuntu.com riscv64 libs); CLI smoke-tested under QEMU |
 | FreeBSD 14 x86_64 | `photocraft-<v>-freebsd-x86_64.tar.gz` | FreeBSD 14.3 VM on `ubuntu-latest` |
+| Android 8+ tablet (arm64-v8a, x86_64, universal) | `photocraft-<v>-android-{arm64-v8a,x86_64,universal}.apk` | `ubuntu-latest` (SDK/NDK preinstalled on the image) |
 | Web | `photocraft-web-<v>.zip` (static site; see [`packaging/web/README.md`](../packaging/web/README.md)) | `ubuntu-latest` |
+| Android 8+ tablet (arm64-v8a, x86_64, universal) | `photocraft-<v>-android-{arm64-v8a,x86_64,universal}.apk` | `ubuntu-latest` (SDK/NDK preinstalled on the image) |
 
 Every binary reports its version, the commit and the build date: `photocraft --version`,
 `photocraft-cli --version`, and *Help › About PhotoCraft*. CI sets `PHOTOCRAFT_BUILD_SHA` and
@@ -449,6 +451,21 @@ the app's wasm itself may be larger, since it ships as parts.
 [`packaging/web/README.md`](../packaging/web/README.md) covers MIME types, compression,
 caching, the iframe snippet and the `?webgl` / `?cpu` flags.
 
+### Android
+
+The `android` job in `release.yml` runs **after** the reusable workflow, because that is what
+creates the draft release: it then appends its APKs to the `SHA256SUMS.txt` the draft already
+carries and uploads them (the reusable workflow rewrites that list from its own artifacts on
+every run, so Android checksums are always added afterwards). The same APKs are attached to the
+run as the `release-android` artifact.
+
+It builds all three ABIs with `packaging/android/build-apk.sh` — the same script as locally
+([`development.md`](development.md) › Android build) — with `CRAFT_FONTS_DIR` and
+`CRAFT_FONTS_REQUIRED=1`, so the tablet ships the same craft-fonts as the desktop builds.
+`cargo xtask version set` applies the manual-run version override before building, so the APK
+reports the same version as the rest of the release. There is no `.aab` and no Play Store
+upload yet (see [`gaps.md`](gaps.md) G17).
+
 ## Secrets
 
 All secrets live in the repository's **`release` environment** (*Settings → Environments →
@@ -472,8 +489,15 @@ the run shows a `::warning::`.
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | service principal for Azure Trusted Signing (an alternative to the `.pfx`) |
 | `AZURE_SIGNING_ENDPOINT` | e.g. `https://eus.codesigning.azure.net` |
 | `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE` | Trusted Signing account and certificate profile names |
+| `ANDROID_KEYSTORE_BASE64` | base64 `.jks`/`.keystore` for the APKs (without it they are debug-keystore signed) |
+| `ANDROID_KEY_ALIAS` | key alias in that keystore (default `photocraft`) |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` | keystore and key passwords |
+| `ANDROID_KEYSTORE_BASE64` | base64 `.jks`/`.keystore` for the APKs (without it they are debug-keystore signed) |
+| `ANDROID_KEY_ALIAS` | key alias in that keystore (default `photocraft`) |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD` | keystore and key passwords |
 
-`GITHUB_TOKEN` creates the release. Only the final job gets `contents: write`.
+`GITHUB_TOKEN` creates the release. Only the final publishing jobs — the draft release and the
+Android upload — need `contents: write`, which the workflow grants at the top level.
 
 On macOS, `packaging/macos/import-cert.sh` decodes the `.p12` into a temporary keychain
 (`security create-keychain`, then `security import`, then `set-key-partition-list` so codesign

@@ -110,6 +110,14 @@ const OPENABLE: &[&str] = &[
 ];
 
 pub(crate) fn file_name(path: &str) -> String {
+    // A Storage Access Framework document path carries the picker's file name after `#`
+    // (`content://…/document/42#art.png`): that name, not the provider's document id, names the
+    // document and chooses its format.
+    if path.starts_with("content:")
+        && let Some((_, name)) = path.split_once('#')
+    {
+        return name.to_string();
+    }
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 
@@ -352,4 +360,20 @@ pub(crate) fn is_windows_device_name(component: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$")
         || stem.strip_prefix("COM").is_some_and(port)
         || stem.strip_prefix("LPT").is_some_and(port)
+}
+
+#[cfg(test)]
+mod saf_path_tests {
+    use super::{extension, file_name};
+
+    /// A Storage Access Framework path names its document by the picker's file name after `#`,
+    /// not by the provider's document id; the extension (and so the save format) comes from it.
+    #[test]
+    fn content_paths_take_their_name_and_extension_from_the_picker() {
+        let path = "content://com.android.providers.downloads.documents/document/msf%3A1000000065#art.pcraft";
+        assert_eq!(file_name(path), "art.pcraft");
+        assert_eq!(extension(path).as_deref(), Some("pcraft"));
+        assert_eq!(file_name("content://docs/42"), "42");
+        assert_eq!(file_name("/tmp/art.png"), "art.png");
+    }
 }

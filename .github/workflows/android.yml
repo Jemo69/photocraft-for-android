@@ -1,0 +1,85 @@
+# Builds the Android tablet APK outside a release, so `.github/workflows/release.yml` is never
+# the first place it compiles (the same rule the FreeBSD job follows in ci.yml). Debug profile
+# for speed and because that is the emulator build; release.yml makes the signed release APKs
+# for all three ABIs with craft-fonts embedded.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android.yml"
+      - "apps/photocraft-android/**"
+      - "packaging/android/**"
+      - "crates/**"
+      - "assets/fonts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/android.yml"
+      - "apps/photocraft-android/**"
+      - "packaging/android/**"
+      - "crates/**"
+      - "assets/fonts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android:
+    name: APK (debug, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner's preinstalled Android SDK/NDK is what build-apk.sh uses — only the
+      # toolchains nothing here needs go, in the background, like ci.yml does.
+      - name: Free disk space
+        run: |
+          nohup sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            </dev/null >/dev/null 2>&1 &
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      # Same key as the release.yml Android job, so this run warms its cache. Saved on main only.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-apk
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Embed the same craft-fonts the release does (keeps the build inputs identical between
+      # the two jobs, so their cargo caches stay valid for each other).
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: abb83316d96aa59c1cf64784289e378fe9fa5695 # keep in sync with release.yml
+
+      - name: Build the emulator APK
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: packaging/android/build-apk.sh --debug --abi=x86_64
+
+      - name: Check the APK
+        run: |
+          unzip -l dist/android/*.apk | grep -E 'lib/|\.so'
+          ls -lh dist/android/*.apk

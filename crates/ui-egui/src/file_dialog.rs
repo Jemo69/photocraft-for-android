@@ -314,7 +314,7 @@ impl PhotocraftApp {
     ) -> Result<Value, String> {
         let request = self.open_file_request(PickKind::Open, None, extensions);
         self.ask_file(request, move |app, picked| {
-            let (name, bytes) = read_picked(picked)?;
+            let (name, bytes) = read_picked(app, picked)?;
             then(app, name, bytes)
         })
     }
@@ -451,7 +451,7 @@ impl PhotocraftApp {
     /// input of its own to apply: the panels hold the only state. The Save extension policy comes
     /// from Preferences ▸ File Handling: lowercase an upper-case extension when that is on, and
     /// always add the suggested extension to a bare name (the format follows the extension).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     pub(crate) fn pump_files(&mut self, parent: &eframe::Frame) {
         let policy = craft::dialogs::service::ExtensionPolicy {
             lowercase: self.session.prefs().file_handling.lowercase_extension,
@@ -544,17 +544,18 @@ pub(crate) fn last_used_dir(recent: &[String]) -> Option<String> {
 }
 
 /// The name and bytes of the single file an open dialog answered with.
-fn read_picked(picked: Picked) -> Result<(String, Vec<u8>), String> {
+fn read_picked(app: &crate::PhotocraftApp, picked: Picked) -> Result<(String, Vec<u8>), String> {
     match picked {
         Picked::Contents(files) => files.into_iter().next().ok_or_else(|| CANCELLED.into()),
-        Picked::Paths(paths) => read_path(path_string(paths.first().ok_or(CANCELLED)?)),
+        Picked::Paths(paths) => read_path(app, path_string(paths.first().ok_or(CANCELLED)?)),
         Picked::Saved { .. } | Picked::Cancelled | Picked::Unavailable(_) | Picked::Failed(_) | Picked::Downloaded(_) => Err(UNEXPECTED.into()),
     }
 }
 
-/// The file at `path` with its contents; one that can't be read fails with "<file name>: <why>".
-fn read_path(path: String) -> Result<(String, Vec<u8>), String> {
-    let bytes = photocraft_format::read_file(Path::new(&path)).map_err(|e| format!("{}: {e}", display_name(&path)))?;
+/// The file at `path` with its contents (through the host's file service for a SAF URI); one that
+/// can't be read fails with "<file name>: <why>".
+fn read_path(app: &crate::PhotocraftApp, path: String) -> Result<(String, Vec<u8>), String> {
+    let bytes = app.read_file_bytes(&path).map_err(|e| format!("{}: {e}", display_name(&path)))?;
     Ok((path, bytes))
 }
 
@@ -570,9 +571,9 @@ pub(crate) enum PickedFile {
 impl PickedFile {
     /// Its name (the full path on the desktop) and contents, reading a desktop file now; one that
     /// can't be read fails with "<file name>: <why>", as in [`PhotocraftApp::pick_file_bytes`].
-    pub(crate) fn read(self) -> Result<(String, Vec<u8>), String> {
+    pub(crate) fn read(self, app: &crate::PhotocraftApp) -> Result<(String, Vec<u8>), String> {
         match self {
-            Self::Path(path) => read_path(path),
+            Self::Path(path) => read_path(app, path),
             Self::Contents(name, bytes) => Ok((name, bytes)),
         }
     }

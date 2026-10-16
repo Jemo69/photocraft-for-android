@@ -203,7 +203,31 @@ pub fn path_text(path: &std::path::Path, saving: bool) -> Result<String, String>
 
 /// The file name of `path` (the document's display name), or `path` itself when it has none.
 pub fn display_name(path: &str) -> String {
+    // A Storage Access Framework save path carries the picker's file name after `#`
+    // (`content://…/document/42#art.png`): show the name, not the document id.
+    if let Some(name) = path.strip_prefix("content:").and_then(|rest| rest.split_once('#')).map(|(_, name)| name)
+        && !name.is_empty()
+    {
+        return name.to_string();
+    }
     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| path.to_string())
+}
+
+impl PhotocraftApp {
+    /// Whether `path` is a Storage Access Framework document URI rather than a file-system path.
+    pub(crate) fn is_saf_path(&self, path: &str) -> bool {
+        path.starts_with("content:") && self.services.files.is_some()
+    }
+
+    /// Read a document the app was given. SAF URIs go through the host's file service (the picker
+    /// granted access to exactly that document); ordinary paths keep the bounded file reader.
+    pub(crate) fn read_file_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        if self.is_saf_path(path) {
+            let files = self.services.files.as_ref().ok_or("no file service")?;
+            return files.read(std::path::Path::new(path)).map_err(|e| e.to_string());
+        }
+        photocraft_format::read_file(std::path::Path::new(path)).map_err(|e| e.to_string())
+    }
 }
 
 impl PhotocraftApp {
@@ -283,17 +307,19 @@ impl PhotocraftApp {
         // would block the window). Preset files (brushes, gradients) go the usual way.
         let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         if self.background_jobs && !crate::preset_files_ui::PRESET_EXTS.contains(&ext.as_str()) {
-            crate::jobs_ui::start_open(
-                self,
-                &display_name(path),
-                Some(path.to_string()),
-                photocraft_engine::jobs::OpenSource::Path(path.to_string()),
-                slot,
-                order,
-            )?;
+            // A SAF document is read here (through the host's file service) and decoded on the
+            // worker: its URI is no path `std::fs` can open, and the picker has already granted
+            // access. Ordinary paths stay on the worker's own read.
+            let source = if self.is_saf_path(path) {
+                let bytes = self.read_file_bytes(path)?;
+                crate::jobs_ui::bytes(&bytes)
+            } else {
+                photocraft_engine::jobs::OpenSource::Path(path.to_string())
+            };
+            crate::jobs_ui::start_open(self, &display_name(path), Some(path.to_string()), source, slot, order)?;
             return Ok(Vec::new());
         }
-        let bytes = photocraft_format::read_file(std::path::Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+        let bytes = self.read_file_bytes(path).map_err(|e| format!("{path}: {e}"))?;
         self.open_file_placed(path, &bytes, slot, order)
     }
 
@@ -565,9 +591,7 @@ impl PhotocraftApp {
                     (name, placed)
                 }
                 DropPlace::Path(path) => {
-                    let placed = photocraft_format::read_file(std::path::Path::new(&path))
-                        .map_err(|e| e.to_string())
-                        .and_then(|bytes| self.place_bytes_with(&path, bytes, None, &params));
+                    let placed = self.read_file_bytes(&path).and_then(|bytes| self.place_bytes_with(&path, bytes, None, &params));
                     (display_name(&path), placed)
                 }
             };
@@ -769,6 +793,10 @@ fn digit_run(it: &mut std::iter::Peekable<std::str::Chars>) -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn absolute(p: &str) -> String {
+    // A Storage Access Framework URI is already absolute and is not a file-system path.
+    if p.starts_with("content:") {
+        return p.to_string();
+    }
     std::path::absolute(p).map(|a| a.to_string_lossy().to_string()).unwrap_or_else(|_| p.to_string())
 }
 

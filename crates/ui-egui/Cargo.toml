@@ -45,7 +45,10 @@ craft-psd = { workspace = true }
 # here so this crate builds on its own (`cargo test -p photocraft-ui-egui`) and in the browser build.
 egui = { workspace = true, features = ["serde"] }
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
-eframe = { workspace = true, features = ["wgpu", "accesskit", "clipboard"] }
+# accesskit and clipboard have no Android path (eframe refuses accesskit with its
+# android-native-activity feature; arboard has no Android backend). Android supplies its own
+# in-process image clipboard through `Services`.
+eframe = { workspace = true, features = ["wgpu"] }
 rustc-hash = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -55,10 +58,22 @@ log = { workspace = true }
 base64 = "0.23"
 web-time = { workspace = true }
 
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Screen-reader support: eframe refuses accesskit together with android-native-activity, and the
+# tablet shell has no screen reader. Clipboard: arboard has no Android backend; the tablet keeps
+# images in an in-process clipboard through `Services`.
+eframe = { workspace = true, features = ["accesskit", "clipboard"] }
+
+# rfd has no Android backend, so the native file panels (craft-dialogs) are desktop-only;
+# Android answers file picks through its own `craft::host::Files` (Storage Access Framework).
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+craft = { workspace = true, features = ["dialogs"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # `FilePanels::pump_with`: rfd's folder picker and file paths exist on native only. Agents in the
 # open window (`craft::automation::agents`: the link, the launcher's switch, the Agents page) too.
-craft = { workspace = true, features = ["dialogs", "update", "automation-agents"] }
+craft = { workspace = true, features = ["update", "automation-agents"] }
 rayon = { workspace = true }
 # Safe native UI-language APIs (Windows/macOS); no subprocess or web dependency.
 sys-locale = "=0.3.2"

@@ -268,7 +268,9 @@ pub fn base_rows(app: &PhotocraftApp) -> Vec<Row> {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let label = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
+                // `display_name` reads a Storage Access Framework path's picker-given name
+                // (`content://…/42#art.png`) instead of the provider's document id.
+                let label = crate::file_open::display_name(p);
                 Row::new(&rp, format!("file.openRecent.{i}").as_str(), label)
             })
             .collect();

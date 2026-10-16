@@ -6515,6 +6515,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "photocraft-android"
+version = "0.23.1"
+dependencies = [
+ "android-activity",
+ "craft",
+ "craft-image-codecs",
+ "eframe",
+ "egui",
+ "jni",
+ "log",
+ "photocraft-doc",
+ "photocraft-engine",
+ "photocraft-format",
+ "photocraft-io",
+ "photocraft-ui-egui",
+ "ron",
+]
+
+[[package]]
 name = "photocraft-automation"
 version = "0.23.1"
 dependencies = [

@@ -7,13 +7,15 @@
 What exists on `main` today. The numbered sections below are the original design plan of
 2026-09-30; where the code differs, this summary wins.
 
-- **Workspace:** 25 library crates under `crates/`, 4 apps (`photocraft` desktop, `photocraft-cli`,
-  `photocraft-web`, `photocraft-web-boot`), `xtask`, an example plug-in and 5 fuzz crates; ~539,000 lines of Rust in
+- **Workspace:** 25 library crates under `crates/`, 5 apps (`photocraft` desktop, `photocraft-cli`,
+  `photocraft-web`, `photocraft-web-boot`, `photocraft-android`), `xtask`, an example plug-in and
+  5 fuzz crates; ~539,000 lines of Rust in
   ~1,310 files; ~8,040 `#[test]` functions (ui-egui 2,809, engine 1,796, algo 572, io 539,
   codecs 426, psd 341), counted 2026-10-13. Crate map and layers: [`AGENTS.md`](../AGENTS.md) §2 and
   `xtask/src/layers.rs` (enforced by `cargo xtask layers`).
 - **UI toolkit:** decided: egui/eframe on wgpu (no webview, no JavaScript). The same Rust builds
-  to WebAssembly for the browser (trunk + wasm-bindgen).
+  to WebAssembly for the browser (trunk + wasm-bindgen) and to Android tablets (NativeActivity;
+  files through Android's Storage Access Framework).
 - **Engine:** ~700 commands registered in `crates/engine` (`CommandSpec` in `commands.rs`); the
   UI, CLI, JSON control channel and MCP server all dispatch by command id. 628 Photoshop menu items
   map to them (`crates/ui-egui/src/menu_catalog.rs`).
@@ -145,6 +147,7 @@ photocraft/
 │  ├─ photocraft/              desktop binary (winit + wgpu + ui-egui + platform-native)
 │  ├─ photocraft-cli/          headless batch CLI (open → commands → export), also hosts `mcp` subcommand
 │  ├─ photocraft-web/          wasm32 binary (ui-egui + platform-web), demo
+│  ├─ photocraft-android/      Android tablet APK (NativeActivity cdylib, ui-egui + SAF files)
 │  └─ photocraft-web-boot/     wasm32 binary that starts the packaged web app from parts of its wasm
 ├─ shaders/                    (or inside gpu/) WGSL, with generated struct headers
 ├─ assets/                     icons, bundled fonts, default brushes/swatches/presets

@@ -859,7 +859,7 @@ pub(super) fn front(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, para
             Some(app.pick_files_bytes(Some(tl!("Place Embedded").to_string()), move |app, files| {
                 match <[crate::file_dialog::PickedFile; 1]>::try_from(files) {
                     Ok([file]) => {
-                        let (name, bytes) = file.read()?;
+                        let (name, bytes) = file.read(app)?;
                         place(app, name, bytes)
                     }
                     Err(files) => {

@@ -18,6 +18,11 @@ permissions:
   contents: write
   packages: write
 
+# The craft-fonts commit the Android job embeds (`env` is not allowed in a job's `with:`). Bump
+# together with .github/workflows/android.yml.
+env:
+  CRAFT_FONTS_REF: abb83316d96aa59c1cf64784289e378fe9fa5695
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -57,3 +62,147 @@ jobs:
       AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
       LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
       ARTCRAFT_SERVICES_DISPATCH_TOKEN: ${{ secrets.ARTCRAFT_SERVICES_DISPATCH_TOKEN }}
+
+  # The Android tablet APK. Its own job (not in craft-common-actions): PhotoCraft is the only
+  # app with an Android shell. It runs *after* the reusable workflow, because that is what
+  # creates the draft release — so the APKs can be appended to the SHA256SUMS.txt the draft
+  # already carries. The build itself is packaging/android/build-apk.sh, the same script as
+  # locally (docs/development.md › Android build); .github/workflows/android.yml compiles it on
+  # every relevant PR, so this job is never the first place it builds.
+  android:
+    name: Android APK
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: release
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      RUST_BACKTRACE: 1
+      # Resolved version (the workflow_dispatch override applied, Cargo.toml otherwise); the APK
+      # names and the draft release's tag are both derived from it.
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner's preinstalled Android SDK/NDK (ANDROID_HOME, NDK, build-tools, platforms) is
+      # what build-apk.sh uses — do not delete it. Free the toolchains nothing here needs, like
+      # ci.yml does, in the background while the toolchain installs.
+      - name: Free disk space
+        run: |
+          nohup sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            </dev/null >/dev/null 2>&1 &
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      # Shares its cache with .github/workflows/android.yml (same key): the first CI run warms
+      # this one. Saved on the release branch as well, so a repeat push to release is incremental.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-apk
+          save-if: ${{ github.ref == 'refs/heads/release' }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Official releases embed craft-fonts on every platform; the Android APK does too, so the
+      # tablet renders the same Japanese faces as the desktop builds.
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: ${{ env.CRAFT_FONTS_REF }}
+
+      - name: Apply version override
+        if: inputs.version != ''
+        run: cargo xtask version set "$VERSION"
+
+      # Release signing when the secrets exist; without them build-apk.sh falls back to the
+      # debug keystore (fine to sideload, not Play-Store-grade) and the build step says so.
+      - name: Unpack the release keystore (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/android.keystore"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: the APKs are debug-keystore signed (sideloadable, not for the Play Store)"
+          fi
+
+      - name: Build the APKs (arm64-v8a, x86_64, universal)
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PHOTOCRAFT_BUILD_SHA: ${{ github.sha }}
+        run: |
+          PHOTOCRAFT_BUILD_DATE="$(date -u +%Y-%m-%d)"
+          export PHOTOCRAFT_BUILD_DATE
+          for abi in arm64-v8a x86_64 universal; do
+            packaging/android/build-apk.sh --abi "$abi"
+          done
+
+      - name: Check the APKs
+        run: |
+          for abi in arm64-v8a x86_64 universal; do
+            f="dist/android/photocraft-$VERSION-android-$abi.apk"
+            [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+          for abi in arm64-v8a x86_64; do
+            unzip -l "dist/android/photocraft-$VERSION-android-universal.apk" | grep -q "lib/$abi/libphotocraft_android.so" \
+              || { echo "::error::universal APK is missing lib/$abi"; exit 1; }
+          done
+          ls -lh dist/android/*.apk
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v$VERSION"
+          if ! draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            echo "::error::no draft release for $TAG — did the release job above run?"
+            exit 1
+          fi
+          if [ "$draft" != true ]; then
+            echo "::error::release $TAG is already published; bump the version (cargo xtask version set) before pushing to release"
+            exit 1
+          fi
+
+          # Append to the checksum list the draft already carries, then re-upload it alongside
+          # the APKs (the reusable workflow rewrites that list from its own artifacts on every
+          # run, so ours are added after it, never before). Only replace a list we actually
+          # downloaded: a failed download must never drop the desktop entries.
+          SUMS="$RUNNER_TEMP/SHA256SUMS.txt"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'SHA256SUMS.txt'; then
+            gh release download "$TAG" --pattern 'SHA256SUMS.txt' --dir "$RUNNER_TEMP"
+            (cd dist/android && sha256sum -- *.apk) >> "$SUMS"
+            sort -k2 -o "$SUMS" "$SUMS"
+            gh release delete-asset "$TAG" SHA256SUMS.txt --yes
+            gh release upload "$TAG" --clobber "$SUMS"
+          else
+            (cd dist/android && sha256sum -- *.apk) > "$SUMS"
+            gh release upload "$TAG" "$SUMS"
+          fi
+          gh release upload "$TAG" --clobber dist/android/*.apk
+          {
+            echo "### Android APKs v$VERSION"
+            echo '```'
+            grep '\.apk$' "$SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Also an artifact of this run: the draft release can be edited or published by hand, and
+      # the APKs stay downloadable from the run either way.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/android/*.apk
+          if-no-files-found: error
