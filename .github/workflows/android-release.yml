@@ -1,0 +1,72 @@
+# Builds the three Android release APKs on a GitHub runner and replaces a release's split assets
+# with the single files. The release machine's network truncated large uploads to
+# uploads.github.com, so the assets had been published in 15 MB parts; this job does the upload
+# from GitHub's network instead. Manual only: it publishes to an existing tag.
+name: Android release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach the APKs to"
+        required: true
+        default: "v0.23.1-android.1"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    name: Build and upload APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-apk
+
+      # Same craft-fonts commit as android.yml and release.yml.
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: abb83316d96aa59c1cf64784289e378fe9fa5695
+
+      - name: Build the APKs
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: |
+          for abi in arm64-v8a x86_64 universal; do
+            packaging/android/build-apk.sh --abi "$abi"
+          done
+          (cd dist/android && sha256sum photocraft-0.23.1-android-*.apk > SHA256SUMS-android-0.23.1.txt)
+          ls -lh dist/android/*.apk
+
+      - name: Replace the split assets with single APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep -E '\.apk\.part-[0-9]+$|^install-photocraft-android\.sh$|^SHA256SUMS-android-0\.23\.1\.txt$' |
+            while read -r name; do
+              gh release delete-asset "$TAG" "$name" --yes --repo "$GITHUB_REPOSITORY"
+            done
+          gh release upload "$TAG" dist/android/photocraft-0.23.1-android-*.apk dist/android/SHA256SUMS-android-0.23.1.txt --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Show the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
