@@ -24,8 +24,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,x86_64-linux-android
+
+      # rust-toolchain.toml pins the release; install the targets for that active toolchain.
+      - name: Install the Android Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
 
       - uses: actions/setup-java@v4
         with:
