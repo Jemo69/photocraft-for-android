@@ -270,6 +270,14 @@ opt-level = 0
 lto = "thin"
 codegen-units = 1
 
+# Android release APKs: opt-level 3 as release, but no LTO and 16 codegen units. The tablet build
+# was the slowest thing in this fork's release job, and thin LTO with one codegen unit added tens
+# of minutes per ABI on a small machine for no measurable tablet benefit. Desktop keeps `release`.
+[profile.android-release]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 # The browser build (apps/photocraft-web, `data-cargo-profile` in its index.html). Hosts cap the
 # size of a single file (Cloudflare Pages/Workers: 25 MiB), and the wasm is downloaded on every
 # visit, so this profile optimizes for size: opt-level "z" for PhotoCraft's own crates,

@@ -76,8 +76,9 @@ mkdir -p "$OUT"
 
 # Release by default; `--debug` keeps the debug profile: much faster to build for an emulator
 # check.
-if [[ "$RELEASE" == 1 ]]; then PROFILE=(--release); else PROFILE=(); fi
+if [[ "$RELEASE" == 1 ]]; then PROFILE=(--profile android-release); else PROFILE=(); fi
 SO_DIR="release"
+[[ "$RELEASE" == 1 ]] && SO_DIR="android-release"
 [[ "$RELEASE" == 1 ]] || SO_DIR="debug"
 
 for abi in "${ABIS[@]}"; do

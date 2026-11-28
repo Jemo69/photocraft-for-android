@@ -661,7 +661,9 @@ adb install -r dist/android/*.apk
 
 Each run writes `dist/android/photocraft-<version>-android-<abi>.apk` (`arm64-v8a`, `x86_64` or
 `universal`), signed with the debug keystore unless `ANDROID_KEYSTORE` (+ `_ALIAS`, `_PASSWORD`)
-is set. `.github/workflows/android.yml` compiles the debug emulator APK on relevant changes
+is set. Release APKs use the `android-release` profile (release optimizations without LTO, 16
+codegen units): the tablet build was the slowest part of the release job and thin LTO bought it
+little. `.github/workflows/android.yml` compiles the debug emulator APK on relevant changes
 (`.github/workflows/android.yml`), and `release.yml`'s `android` job makes all three release
 APKs and attaches them to the draft GitHub Release (see `docs/releasing.md` › Android).
 
