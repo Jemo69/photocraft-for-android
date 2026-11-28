@@ -135,6 +135,14 @@ if [[ "$RELEASE" == 1 && -n "${ANDROID_KEYSTORE:-}" ]]; then
     [[ -n "${ANDROID_KEY_PASSWORD:-}" ]] && KSARGS+=(--key-pass "pass:$ANDROID_KEY_PASSWORD")
 else
     KS="$HOME/.android/debug.keystore"
+    # A CI runner has no SDK-created debug keystore; make one. Sideloadable only, never a release
+    # key (set ANDROID_KEYSTORE for that).
+    if [[ ! -f "$KS" ]]; then
+        mkdir -p "$(dirname "$KS")"
+        keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+    fi
     KSARGS=(--ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android)
 fi
 FINAL="$OUT/photocraft-$VERSION-android-$ABI.apk"
